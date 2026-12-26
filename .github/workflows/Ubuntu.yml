@@ -6,76 +6,88 @@ jobs:
   secure-ssh:
     runs-on: ubuntu-latest
     timeout-minutes: 3600
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      DEBIAN_PRIORITY: critical
+      TZ: Asia/Shanghai
+      PANEL_NON_INTERACTIVE: true
+      PANEL_LANG: zh
+      PANEL_INSTALL_DIR: /opt
+      PANEL_PORT: 12345
+      PANEL_ENTRANCE: 1panel
+      PANEL_USERNAME: admin
+      PANEL_PASSWORD: 'admin'
+      PANEL_INSTALL_DOCKER: y
+      PANEL_DOCKER_MODE: online
+      PANEL_CONFIGURE_ACCELERATOR: n
+      PANEL_REPLACE_DAEMON_JSON: n
 
     steps:
-      - name: 配置用户
+      - name: 更新系统
         run: |
           sudo -i <<EOF
-          if ! id -u ubuntu >/dev/null 2>&1; then
-            useradd -m -s /bin/bash ubuntu
-            usermod -aG sudo ubuntu
-          fi
-          echo "ubuntu:@Awf123456789" | chpasswd
-          echo "ubuntu ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/ubuntu-ssh
-          chmod 0440 /etc/sudoers.d/ubuntu-ssh
+          apt update -y
+          apt upgrade -y
           EOF
-
-      - name: 配置SSH服务
+          
+      - name: 更改系统语言(中文)
         run: |
           sudo -i <<EOF
-          sed -i 's/PasswordAuthentication no/PasswordAuthentication yes/' /etc/ssh/sshd_config
-          sed -i 's/PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config
-          systemctl restart ssh
-          ufw allow from any to any  # 允许所有端口所有协议
-          ufw reload
-          grep -E "PasswordAuthentication|PermitRootLogin" /etc/ssh/sshd_config
-          systemctl status ssh --no-pager
-          ufw status  # 验证所有端口协议放行状态
+          apt install -y locales language-pack-zh-hans language-pack-zh-hans-base
+          locale-gen zh_CN.UTF-8
+          update-locale LANG=zh_CN.UTF-8 LC_ALL=zh_CN.UTF-8
+          EOF
+          
+      - name: 关闭防火墙
+        run: |
+          sudo -i <<EOF
+          ufw disable
           EOF
 
-      - name: 安装Tailscale组网工具
+      - name: 安装cloudflared + 1Panel面板
         run: |
-          curl -fsSL https://tailscale.com/install.sh | sudo sh
-          sudo apt clean
+          sudo -i <<EOF
+          mkdir -p --mode=0755 /usr/share/keyrings
+          curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
+          echo 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' | tee /etc/apt/sources.list.d/cloudflared.list
+          apt update -y
+          apt install -y cloudflared
+          bash -c "$(curl -sSL https://resource.fit2cloud.com/1panel/package/v2/quick_start.sh)"
+          EOF
 
-      - name: 连接Tailscale内网
-        env:
-          KEY: ${{ secrets.KEY }}
+      - name: 启动 Cloudflared 临时隧道
         run: |
-          sudo tailscale up --authkey "$KEY" --hostname "github-ssh-${{ github.run_id }}"
-          TAILSCALE_IP=""
-          RETRIES=0
-          while [ -z "$TAILSCALE_IP" ] && [ $RETRIES -lt 10 ]; do
-            TAILSCALE_IP=$(sudo tailscale ip -4)
-            sleep 3
-            RETRIES=$((RETRIES + 1))
+          set -euo pipefail
+          sudo nohup cloudflared tunnel --url http://localhost:12345 --no-autoupdate > /tmp/cf.log 2>&1 &
+          echo $! > /tmp/cf.pid
+
+          URL=""
+          for i in $(seq 1 20); do
+            URL=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' /tmp/cf.log | head -1 || true)
+            [ -n "$URL" ] && break
+            sleep 2
           done
-          if [ -z "$TAILSCALE_IP" ]; then
-            echo "Error: Failed to get Tailscale IPv4 address."
-            exit 1
-          fi
-          echo "TAILSCALE_IP=$TAILSCALE_IP" >> $GITHUB_ENV
-          echo "SSH_USER=ubuntu" >> $GITHUB_ENV
-          echo "SSH_PASSWORD=@Awf123456789" >> $GITHUB_ENV
-
-      - name: 检测SSH端口连通性
-        run: |
-          echo "正在验证 ${{ env.TAILSCALE_IP }}:22 的SSH连通性..."
-          if ! nc -z ${{ env.TAILSCALE_IP }} 22; then
-            echo "Error: SSH Port 22 is not reachable on ${{ env.TAILSCALE_IP }}."
+          if [ -z "$URL" ]; then
+            echo "临时隧道启动失败，日志如下："
+            sudo cat /tmp/cf.log
             exit 1
           fi
 
-      - name: 展示SSH连接信息并持续保活
+          echo "TUNNEL_URL=${URL}" >> "$GITHUB_ENV"
+          echo "临时隧道地址: ${URL}"
+
+      - name: 展示信息
         run: |
-          echo "======================================"
-          echo "SSH远程连接信息"
-          echo "======================================"
-          echo "Tailscale内网IP: ${{ env.TAILSCALE_IP }}"
-          echo "用户名: ${{ env.SSH_USER }}"
-          echo "密码: ${{ env.SSH_PASSWORD }}"
-          echo "连接命令: ssh ${{ env.SSH_USER }}@${{ env.TAILSCALE_IP }}"
-          echo "======================================"
+          PUBLIC_IP=$(curl -s --max-time 10 ifconfig.me)
+          echo "PUBLIC_IP=${PUBLIC_IP}" >> $GITHUB_ENV
+          echo "虚拟机公网IP: ${PUBLIC_IP}"
+          echo "1Panel面板网址:${TUNNEL_URL}/1panel:"
+          echo "1Panel面板信息"
+          echo "用户名:admin"
+          echo "用户名:admin"
+
+      - name: 持续保活
+        run: |
           while true; do
             echo "Ubuntu服务器运行中"
             sleep 300
