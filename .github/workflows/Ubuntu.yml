@@ -10,17 +10,6 @@ jobs:
       DEBIAN_FRONTEND: noninteractive
       DEBIAN_PRIORITY: critical
       TZ: Asia/Shanghai
-      PANEL_NON_INTERACTIVE: true
-      PANEL_LANG: zh
-      PANEL_INSTALL_DIR: /opt
-      PANEL_PORT: 12345
-      PANEL_ENTRANCE: 1panel
-      PANEL_USERNAME: admin
-      PANEL_PASSWORD: 'admin'
-      PANEL_INSTALL_DOCKER: y
-      PANEL_DOCKER_MODE: online
-      PANEL_CONFIGURE_ACCELERATOR: n
-      PANEL_REPLACE_DAEMON_JSON: n
 
     steps:
       - name: 更新系统
@@ -52,6 +41,17 @@ jobs:
           echo 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' | tee /etc/apt/sources.list.d/cloudflared.list
           apt update -y
           apt install -y cloudflared
+          PANEL_NON_INTERACTIVE=true \
+          PANEL_LANG=zh \
+          PANEL_INSTALL_DIR=/opt \
+          PANEL_PORT=12345 \
+          PANEL_ENTRANCE=1panel \
+          PANEL_USERNAME=admin \
+          PANEL_PASSWORD='admin' \
+          PANEL_INSTALL_DOCKER=y \
+          PANEL_DOCKER_MODE=online \
+          PANEL_CONFIGURE_ACCELERATOR=n \
+          PANEL_REPLACE_DAEMON_JSON=n \
           bash -c "$(curl -sSL https://resource.fit2cloud.com/1panel/package/v2/quick_start.sh)"
           EOF
 
