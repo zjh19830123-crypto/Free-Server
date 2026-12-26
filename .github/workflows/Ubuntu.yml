@@ -47,7 +47,7 @@ jobs:
           PANEL_PORT=12345 \
           PANEL_ENTRANCE=1panel \
           PANEL_USERNAME=admin \
-          PANEL_PASSWORD='admin' \
+          PANEL_PASSWORD='admin1Panel' \
           PANEL_INSTALL_DOCKER=y \
           PANEL_DOCKER_MODE=online \
           PANEL_CONFIGURE_ACCELERATOR=n \
@@ -84,7 +84,7 @@ jobs:
           echo "1Panel面板信息"
           echo "1Panel面板网址:${TUNNEL_URL}/1panel"
           echo "用户名:admin"
-          echo "用户名:admin"
+          echo "密码:admin1Panel"
 
       - name: 持续保活
         run: |
